@@ -79,9 +79,9 @@ class Hub:
     def check(self, row, route, site_ok, minutes):
         service = row["heat"] <= self.limit and row["minutes"] <= minutes
         return dict(
-            V1=row["network_ok"] and row["split"],
+            V1=row["network_ok"],
             V2=site_ok and route["gap"] >= self.clearance and row["width"] <= self.width,
-            V3=service and row["margin"] >= 0,
+            V3=bool(row["split"] and service and row["margin"] >= 0),
         )
 
     def eligible(self, table, consent, minutes, route):

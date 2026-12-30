@@ -50,16 +50,18 @@ def charging_costs(market):
     return costs
 
 
-def battery(pv, tariff):
+def battery(pv, tariff, storage, *, pv_only):
     n = len(pv)
+    power, eta = storage["charge_MW"], storage["efficiency"]
+    limit = np.minimum(power, pv) if pv_only else np.full(n, power)
     bounds = np.vstack(
         [
-            np.c_[np.zeros(n), np.minimum(0.1, pv)],
-            np.tile([0, 0.1], (n, 1)),
-            np.tile([0.04, 0.36], (n, 1)),
+            np.c_[np.zeros(n), limit],
+            np.tile([0, power], (n, 1)),
+            np.tile([storage["soc_min_MWh"], storage["soc_max_MWh"]], (n, 1)),
         ]
     )
-    balance = hstack([-0.95 * eye(n), eye(n) / 0.95, storage_cycle(n)])
+    balance = hstack([-eta * eye(n), eye(n) / eta, storage_cycle(n)])
     sol = linprog(
         np.r_[tariff + 0.02, 0.02 - tariff, np.zeros(n)], A_eq=balance, b_eq=np.zeros(n), bounds=bounds
     )
@@ -75,22 +77,29 @@ def roof_offers(data):
     rate = data["policy"]["discount"]
     offers = {}
     for i, (r, load) in enumerate(zip(data["owners"], data["sink"]), 1):
-        curve = battery(sun, tariff) if r["battery"] else sun
-        if max(curve) > load:
+        local = credit = sun
+        if r["battery"]:
+            local = battery(sun, tariff, data["storage"], pv_only=False)
+            credit = battery(sun, tariff, data["storage"], pv_only=True)
+        if max(local.max(), credit.max()) > load:
             raise ValueError("Insufficient local demand for the offered injection")
         floor = (r["capital"] + r["renew"] / (1 + r["irr"]) ** 10) / annuity(r["irr"])
         offers[f"PV-{i:02}"] = dict(
             price=r["capital"],
             floor=floor + r["om"],
             upkeep=r["om"] + r["renew"] / (1 + rate) ** 10 / annuity(rate),
-            avoided=[sum(curve), curve @ tariff / 1000],
+            gross_MWh=sun.sum(),
+            site_net_MWh=local.sum(),
+            purchase_credit_MWh=credit.sum(),
+            purchase_credit_M=credit @ tariff / 1000,
         )
     return offers
 
 
 def park_offer(data):
     price = data["policy"]["park_M"]
-    return dict(price=price, upkeep=0.01 * price, avoided=data["controls"])
+    energy, bill = data["controls"]
+    return dict(price=price, upkeep=0.01 * price, purchase_credit_MWh=energy, purchase_credit_M=bill)
 
 
 def coverage(radio):

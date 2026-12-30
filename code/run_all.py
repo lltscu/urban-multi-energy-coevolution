@@ -6,8 +6,8 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from negotiation import negotiate, prepare
-from rolling_msdp import WINDOWS, backward, simulate
+from negotiation import prepare, transfer_trials
+from rolling_msdp import WINDOWS, backward, moratorium_test, simulate
 
 DATA = Path(__file__).resolve().parents[1] / "data"
 PROTOCOLS = ("Independent", "Upfront disclosure", "Complete menu", "Iterative feedback")
@@ -28,7 +28,8 @@ def main():
     data = json.loads((DATA / "benchmark_inputs.json").read_text())
     case = prepare(data)
     table = case["table"]
-    trials = {p: negotiate(data, case, p) for p in PROTOCOLS}
+    rights = dict(transfer_trials(data, case, PROTOCOLS))
+    trials = rights["Revision only"]
     bridge = case["e"].bridge(table["R"], case["service"]["minutes"])
     first, policy, option = backward(table, data["policy"], bridge)
     results = simulate(data)
@@ -72,6 +73,17 @@ def main():
             f"{plan:>5} {heat:10.2f}  {status}"
         )
     print("Heat EENS:", " > ".join(f"{r[2]:.2f}" for r in rounds), "MWh")
+    checks = [int(row[-1]["V1"]) for row in rounds]
+    assert checks == [1] * 5
+    print("V1:", *checks)
+    print("Transfer rights: final plan and message count in protocol order")
+    for label, runs in rights.items():
+        print(label, *(f"{r[-1][1]}:{len(m)}" for r, m, _ in runs.values()))
+    early, messages, status = rights["Both"]["Upfront disclosure"]
+    assert (len(early), len(messages), early[-1][1], status) == (1, 27, "S", "Confirmed")
+    assert all(s != "Confirmed" for _, _, s in rights["Neither"].values())
+    for field in ("gross_MWh", "site_net_MWh", "purchase_credit_MWh"):
+        print(field, round(sum(o[field] for o in case["pv"].values()), 3))
     print(f"MSDP: {first} to {', '.join(policy)} (mild, moderate, severe); ROV CNY {option:.3f}M")
     print("Horizon       Cost    CAPEX  Savings    Gain  Compliance  Earlier (yr)")
     for h in WINDOWS:
@@ -95,6 +107,13 @@ def main():
             f"{name:11} {cost:8.2f} {cap:7.2f} {cash:8.2f} {gain:7.{digits}f}% "
             f"{passed:10.1f}% {advance:10.2f}"
         )
+
+
+    print("Moratorium   Service gaps for lookahead of 1 to 5 years   Minimum")
+    for years, gaps in moratorium_test(data, results):
+        first = gaps.index(0) + 1
+        print(years, *gaps, first, sep="        ")
+        assert first == years
 
 
 if __name__ == "__main__":

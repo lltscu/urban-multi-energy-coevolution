@@ -1,4 +1,5 @@
 {
+  "storage": {"charge_MW": 0.1, "efficiency": 0.95, "soc_min_MWh": 0.04, "soc_max_MWh": 0.36},
   "corridor": {
     "gas": [[815, 1576], [815, 2662.0], [1493, 2662.0]],
     "routes": {

@@ -251,6 +251,25 @@ def simulate(data):
     return outputs
 
 
+def moratorium_test(data, results):
+    travel = {k: charging_costs(v) for k, v in data["mobility"].items()}
+    for years in (3, 4, 5):
+        policy = dict(data["policy"], moratorium=years)
+        inputs = dict(data, policy=policy)
+        gaps = np.zeros(5, dtype=int)
+        for city in data["annual"]:
+            district = District(inputs, city, travel[city[0]])
+            for pref in policy["preferences"]:
+                for h in range(1, 6):
+                    key = city, pref, h
+                    if years == data["policy"]["moratorium"] and key in results:
+                        run = results[key]
+                    else:
+                        run = district.solve(pref, h)
+                    gaps[h - 1] += run["failures"]
+        yield years, gaps.tolist()
+
+
 def backward(table, policy, bridge):
     p = policy["probability"]
     odds = [0.45 * (1 - p), 0.55 * (1 - p), p]

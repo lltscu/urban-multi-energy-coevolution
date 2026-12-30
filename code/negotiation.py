@@ -3,6 +3,8 @@
 from dataclasses import dataclass
 from math import ceil
 
+import numpy as np
+
 from tier1_hub import Hub, parse, screen
 from tier2_utilities import Cooling, Electricity, Gas
 from tier3_owners import annuity, charging_offer, coverage, park_offer, roof_offers
@@ -40,7 +42,9 @@ def prepare(data, parser=None):
     g = Gas(data["gas"], data["corridor"])
     routes = screen(e, g, data["corridor"]["cell"])
     cooling = list(Cooling(data).dispatch())
-    coupled = g.pressure() and all(min(p) >= 0 and min(store) >= 0 for p, store in cooling)
+    coupled = g.pressure() and all(
+        np.allclose(p * 5.5, q) and min(p) >= 0 and min(store) >= 0 for q, p, store in cooling
+    )
     pv = roof_offers(data)
     park = park_offer(data)
     table = e.portfolios(pv, park, online, service["minutes"], coupled)
@@ -59,6 +63,16 @@ def prepare(data, parser=None):
         gas=gas,
         site=site,
     )
+
+
+def transfer_trials(data, case, protocols):
+    for label, consent in (
+        ("Revision only", case["consent"]),
+        ("Both", dict(upfront=1, revision=1)),
+        ("Neither", dict(upfront=0, revision=0)),
+    ):
+        trial = dict(case, consent=consent)
+        yield label, {p: negotiate(data, trial, p) for p in protocols}
 
 
 def negotiate(data, case, protocol):
@@ -160,9 +174,12 @@ def negotiate(data, case, protocol):
             send("H", actor, "Q", "cooling", loss=table[plan]["heat"], limit=hub.limit)
             request = send(actor, "H", "P", "cooling", sources=3)
             send("H", "E", "R", "supply", **request)
-            right = case["consent"]["upfront" if upfront else "revision"]
-            split = e.width(7 - right) <= hub.width
-            send("E", "H", "P", "supply", transfer=split, width=e.width(7 - right))
+            breach = e.width(7) > hub.width
+            allowed = case["consent"]["upfront"] or (not upfront and case["consent"]["revision"])
+            transfer = bool(breach and allowed)
+            width = e.width(7 - transfer)
+            split = width <= hub.width
+            send("E", "H", "P", "supply", transfer=transfer, width=width)
             if split:
                 plan = "E"
             hub.cuts.add(topic)

@@ -96,7 +96,7 @@ class Cooling:
             if not sol.success:
                 raise ValueError(sol.message)
             chill, soc = np.split(sol.x, 2)
-            yield chill / 5.5, np.minimum(np.minimum(soc, 2), np.roll(q, -1))
+            yield chill, chill / 5.5, np.minimum(np.minimum(soc, 2), np.roll(q, -1))
 
 
 class Electricity:
@@ -131,7 +131,7 @@ class Electricity:
 
     def initial(self, site, park):
         idx = int(site != "existing")
-        return self.headroom(self._demand[0] - park["avoided"][0] + self._site_losses[idx])
+        return self.headroom(self._demand[0] - park["purchase_credit_MWh"] + self._site_losses[idx])
 
     def bridge(self, base, minutes):
         c = self._policy
@@ -155,7 +155,7 @@ class Electricity:
             v, load = self.distflow(grid["branches"])
             owners = list(pv.values()) if roof else [park]
             energy, bill = np.add(self._demand, grid["loss"]) - np.sum(
-                [o["avoided"] for o in owners], axis=0
+                [[o["purchase_credit_MWh"], o["purchase_credit_M"]] for o in owners], axis=0
             )
             cap = sum(o["price"] for o in owners) + c["split_M"] * split
             op = bill + sum(o["upkeep"] for o in owners) + 0.01 * c["split_M"] * split

@@ -26,6 +26,7 @@ assert grids["Primary hub"].isin(hubs.index).all()
 for case in ["Clustered", "Dispersed"]:
     assert hubs[f"{case} peak %"].between(0, 100).all()
     assert round(grids[f"{case} GWh per year"].sum(), 2) == 18.37
+    assert round(hubs[f"{case} GWh per year"].sum(), 2) == 18.37
 
 assert list(plans.index) == ["R", "P", "E", "E+P", "P+A", "A", "S"]
 r, s = plans.loc["R"], plans.loc["S"]
